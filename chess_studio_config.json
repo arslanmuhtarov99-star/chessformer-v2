@@ -1,0 +1,19 @@
+{
+  "last_checkpoint": "C:/в/checkpoints/best.pt",
+  "board_theme": "Chess.com Зелёная",
+  "sound_enabled": true,
+  "player_color": "Белые",
+  "strength_idx": 3,
+  "loops": 3,
+  "coach_enabled": true,
+  "radar_enabled": true,
+  "arrows_enabled": true,
+  "use_book": true,
+  "dataset_dir": "dataset_pro",
+  "preset": "loop_pro",
+  "epochs": 3,
+  "batch_size": 128,
+  "sp_sims": 48,
+  "sp_temp": 45,
+  "sp_delay": 14
+}

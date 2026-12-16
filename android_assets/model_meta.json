@@ -1,0 +1,7 @@
+{
+  "loops": 3,
+  "num_moves": 1880,
+  "est_elo_raw": 1800,
+  "est_elo_mcts": 2200,
+  "top1": 44.43359375
+}
