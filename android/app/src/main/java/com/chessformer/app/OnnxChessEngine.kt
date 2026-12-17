@@ -66,6 +66,27 @@ class OnnxChessEngine(context: Context) {
             get() = if (visits == 0) 0.0 else valueSum / visits
     }
 
+    fun evaluatePosition(board: Board): Float {
+        if (board.isMated) return if (board.sideToMove == Side.WHITE) 0f else 1f
+        if (board.isDraw || board.isStaleMate) return 0.5f
+        val s = session ?: return 0.5f
+        val e = env ?: return 0.5f
+        return try {
+            val encoded = encodeBoard(board)
+            val tensor = OnnxTensor.createTensor(e, LongBuffer.wrap(encoded), longArrayOf(1, 65))
+            tensor.use { input ->
+                s.run(mapOf("boards" to input)).use { results ->
+                    val wdlLogits = (results[1].value as Array<FloatArray>)[0]
+                    val wdl = softmax3(wdlLogits[0], wdlLogits[1], wdlLogits[2])
+                    val sideWin = wdl[2] + 0.5f * wdl[1]
+                    if (board.sideToMove == Side.WHITE) sideWin else (1f - sideWin)
+                }
+            }
+        } catch (_: Exception) {
+            0.5f
+        }
+    }
+
     fun search(board: Board, simulations: Int = 96): EngineResult {
         val legal = board.legalMoves()
         if (legal.isEmpty()) return EngineResult(null, 0.33f, 0.34f, 0.33f, 0)
