@@ -216,12 +216,12 @@ class ChessFormer(nn.Module):
         sq_x = self.piece_emb(squares) + self.square_emb + pos_2d
 
         castles = torch.stack([
-            (meta & 1),
-            (meta >> 1) & 1,
-            (meta >> 2) & 1,
-            (meta >> 3) & 1,
+            (meta % 2),
+            (meta // 2) % 2,
+            (meta // 4) % 2,
+            (meta // 8) % 2,
         ], dim=-1).float()
-        ep_idx = (meta >> 4).clamp(0, 8)
+        ep_idx = (meta // 16).clamp(0, 8)
         st_x = self.state_token.expand(B, -1, -1) + (
             self.castle_proj(castles) + self.ep_emb(ep_idx)
         ).unsqueeze(1)

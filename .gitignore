@@ -9,7 +9,7 @@ pgn/
 dataset*/
 checkpoints/*.pt
 checkpoints/*.csv
-*.onnx
+!android/app/src/main/assets/chessformer.onnx
 *.onnx.data
 .idea/
 .vscode/
