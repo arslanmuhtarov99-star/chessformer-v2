@@ -24,6 +24,13 @@ def export_model(ckpt_path: str, out_path: str, opset: int = 17):
         str(out),
         input_names=["boards"],
         output_names=["policy_logits", "wdl_logits"],
+        # Batch dimension must stay dynamic: the Android engine runs batched MCTS.
+        # Exporting with a fixed batch of 1 makes the exported Reshape constants reject batches > 1.
+        dynamic_axes={
+            "boards": {0: "batch"},
+            "policy_logits": {0: "batch"},
+            "wdl_logits": {0: "batch"},
+        },
         opset_version=opset,
         dynamo=False,
     )

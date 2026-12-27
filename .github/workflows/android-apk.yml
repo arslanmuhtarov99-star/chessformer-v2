@@ -3,13 +3,19 @@ name: Build Android APK
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -19,15 +25,96 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Run engine parity and logic tests
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        run: >
+          ./gradlew testDebugUnitTest
+          --tests "com.chessformer.app.EngineParityTest"
+          --tests "com.chessformer.app.LogicTest"
+          --no-daemon --stacktrace
 
-      - name: Upload APK
+      - name: Build signed beta release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: android
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          test "v${VERSION}" = "${GITHUB_REF_NAME}" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match versionName v${VERSION}"
+            exit 1
+          }
+
+      - name: Prepare release APK
+        id: prep
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          SRC=android/app/build/outputs/apk/release/app-release.apk
+          OUT="ChessFormer-${VERSION}-arm64-beta.apk"
+          cp "$SRC" "$OUT"
+          SHA=$(sha256sum "$OUT" | awk '{print $1}')
+          SIZE=$(du -h "$OUT" | cut -f1)
+          echo "name=${OUT}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "size=${SIZE}" >> "$GITHUB_OUTPUT"
+          echo "APK: ${OUT} (${SIZE}), SHA256: ${SHA}"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChessFormer-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ChessFormer-${{ steps.prep.outputs.version }}-arm64-beta
+          path: ${{ steps.prep.outputs.name }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          APK: ${{ steps.prep.outputs.name }}
+          SHA: ${{ steps.prep.outputs.sha }}
+          SIZE: ${{ steps.prep.outputs.size }}
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## ChessFormer для Android ${VERSION} (бета)
+
+          Бета-сборка игрового приложения с тем же движком ChessFormer, что и в ПК-версии.
+
+          ### Что внутри
+          - Векторные фигуры и тёмный интерфейс в стиле ПК-версии, адаптивная вёрстка для телефона и планшета.
+          - Перетаскивание фигур, анимации ходов, превращение пешки, звуки, 4 темы доски и шкала оценки.
+          - 5 уровней силы: два режима 0-ply и MCTS 60 / 180 / 400. Пакетный MCTS, кэш позиций и отмена поиска.
+          - Тактическая защита ИИ: мат в 1–2 хода, фильтр зевков фигур, дебютная книга.
+          - Тренер: оценка ходов, определение дебюта, пауза на зевке со стрелками лучшего хода и наказания, подсказки, радар висящих фигур и стрелки вариантов ИИ.
+          - История ходов с просмотром партии, копирование PGN и FEN, сохранение настроек и незавершённой партии.
+
+          ### Файл
+          - **$APK** — $SIZE
+          - SHA-256: \`$SHA\`
+          - Требования: Android 7.0+, процессор arm64-v8a (ARM64).
+          - Подпись: постоянный тестовый ключ. Это бета для установки вручную; для Google Play потребуется отдельная production-подпись.
+
+          ### Установка
+          1. Скачайте APK из раздела Assets ниже.
+          2. Разрешите установку из неизвестных источников для файлового менеджера или браузера.
+          3. Установите приложение. При первом запуске модель копируется в память устройства (несколько секунд).
+
+          Модель ONNX не менялась по весам: это та же сеть, что и в ПК-версии, с динамическим batch-размером для ускорения поиска.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "ChessFormer Android ${VERSION} (beta)" --notes-file release-notes.md
+          else
+            gh release create "$TAG" "$APK" \
+              --prerelease \
+              --title "ChessFormer Android ${VERSION} (beta)" \
+              --notes-file release-notes.md
+          fi
